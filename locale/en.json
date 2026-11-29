@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Turn frames",
+    "description": "Draws one frame around each real Turn in Chat, with narrowing rails for process groups and tool subcalls, so steering notes and question replies are easy to separate from the transcript.",
+    "detail": "docs/DETAIL.md"
+  }
+}
