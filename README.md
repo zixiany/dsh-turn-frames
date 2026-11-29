@@ -1,6 +1,6 @@
 # dsh-turn-frames
 
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0-or-later-blue.svg)](LICENSE)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
 A DeepSeek Harness (DSH) plugin that frames each **real Turn** in the Chat view, so it
 is obvious at a glance where one Turn starts and ends when the transcript is a long
