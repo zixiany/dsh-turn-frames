@@ -53,7 +53,6 @@ function sanitize(value) {
     version: 1,
     enabled: source.enabled !== false,
     ink: hexOr(source.ink, '#80ac89'),
-    accent: hexOr(source.accent, '#8088ff'),
     strength: clampInt(source.strength, 0, 100, 45),
     gap: clampInt(source.gap, 0, 100, 50),
     levels: {
@@ -61,7 +60,6 @@ function sanitize(value) {
       process: levels.process !== false,
       tool: levels.tool !== false,
     },
-    markInputs: source.markInputs !== false,
   }
 }
 

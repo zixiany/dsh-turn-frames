@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Turn frames",
-    "description": "Draws one frame around each real Turn in Chat, with narrowing rails for process groups and tool subcalls, so steering notes and question replies are easy to separate from the transcript.",
+    "description": "Frames each real Turn in Chat with one continuous rounded box, plus narrowing rails for folded process groups and nested tool subcalls, so a long transcript reads Turn by Turn.",
     "detail": "docs/DETAIL.md"
   }
 }

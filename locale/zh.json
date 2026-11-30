@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Turn frames (轮框)",
-    "description": "Draws one frame around each real Turn in Chat, with narrowing rails for process groups and tool subcalls, so steering notes and question replies are easy to separate from the transcript.",
+    "description": "为 Chat 里真正的一轮画一个连续的圆角框，并给折叠的过程组和工具子调用加上逐级收窄的竖线，让长篇对话里的一轮一眼可辨。",
     "detail": "docs/DETAIL.md"
   }
 }

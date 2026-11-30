@@ -32,22 +32,19 @@ window.__ModuleLoader__.load({
     const DEFAULTS = {
       enabled: true,
       ink: '#80ac89',
-      accent: '#8088ff',
       strength: 45,
       gap: 50,
       levels: { turn: true, process: true, tool: true },
-      markInputs: true,
     }
 
     const DICT_ZH = {
       'section.label': '轮次框线',
       'page.title': '轮次框线',
-      'page.desc': '给「对话」里真正的一轮画一个连续的框：同一轮的所有行连成一片，首尾圆角收口；思维链和工具过程按层级向内收窄一条竖线；用户插话与提问回答用虚线单独挑出来。',
+      'page.desc': '给「对话」里真正的一轮画一个连续的框：整轮只有一个圆角矩形，从第一条到最后一条都在里面，思维链、工具块、正文分段再多也不会把边线切断；折叠的过程组与工具子调用在其内部再收窄一条竖线。',
       'action.enable': '启用',
       'action.reset': '恢复默认',
       'color.heading': '颜色',
       'color.ink': '框线',
-      'color.accent': '插话 / 问答',
       'strength.heading': '强度',
       'gap.heading': '轮间距',
       'strength.value': '当前',
@@ -56,9 +53,7 @@ window.__ModuleLoader__.load({
       'level.process': '第 2 级：折叠的过程组',
       'level.tool': '第 3 级：工具子调用',
       'mark.heading': '额外标注',
-      'mark.inputs': '把用户插话与提问回答标出来',
-      'status.saved': '已保存',
-      'status.saving': '保存中…',
+      'status.saved': '已保存',      'status.saving': '保存中…',
       'status.local': '仅本地暂存',
       'hint.scope': '只改对话视图的框线，不改变字号、间距和正文颜色；轨迹视图不受影响。',
       'hint.levels': '每一级都要比上一级更淡、更窄，形成大纲感；关掉某一级只会少一条竖线。',
@@ -69,12 +64,11 @@ window.__ModuleLoader__.load({
     const DICT_EN = {
       'section.label': 'Turn frames',
       'page.title': 'Turn frames',
-      'page.desc': 'Frames each real Turn in Chat: every row of a Turn joins one continuous box with rounded ends, process groups and tool subcalls add narrower rails, and steering notes plus question replies are set off with dashed edges.',
+      'page.desc': 'Frames each real Turn in Chat with one continuous rounded rectangle: however the flow splits a Turn into steps and regions, the border never breaks. A folded process group and nested tool subcalls add narrower rails inside it.',
       'action.enable': 'Enabled',
       'action.reset': 'Reset',
       'color.heading': 'Colours',
       'color.ink': 'Frame',
-      'color.accent': 'Steering / reply',
       'strength.heading': 'Strength',
       'gap.heading': 'Turn gap',
       'strength.value': 'Now',
@@ -83,7 +77,6 @@ window.__ModuleLoader__.load({
       'level.process': 'Level 2: folded process group',
       'level.tool': 'Level 3: tool subcalls',
       'mark.heading': 'Extra marks',
-      'mark.inputs': 'Mark steering notes and question replies',
       'status.saved': 'Saved',
       'status.saving': 'Saving…',
       'status.local': 'Local only',
@@ -125,7 +118,6 @@ window.__ModuleLoader__.load({
       return {
         enabled: source.enabled !== false,
         ink: hexOr(source.ink, hexOr(previous.ink, DEFAULTS.ink)),
-        accent: hexOr(source.accent, hexOr(previous.accent, DEFAULTS.accent)),
         strength: clampInt(source.strength === undefined ? previous.strength : source.strength, DEFAULTS.strength),
         gap: clampInt(source.gap === undefined ? previous.gap : source.gap, DEFAULTS.gap, 100),
         levels: {
@@ -133,7 +125,6 @@ window.__ModuleLoader__.load({
           process: levels.process !== false,
           tool: levels.tool !== false,
         },
-        markInputs: source.markInputs !== false,
       }
     }
 
@@ -177,6 +168,7 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------------
     const state = {
       column: null,
+      flow: null,
       observer: null,
       docObserver: null,
       signature: null,
@@ -189,17 +181,25 @@ window.__ModuleLoader__.load({
     function clearMarks(column) {
       for (const row of Array.from(column.children)) {
         for (const attribute of MARK_ATTRS) row.removeAttribute(attribute)
-        dropBox(row)
+        resetRow(row)
       }
+      if (state.flow !== null) for (const element of framesOf(state.flow)) element.remove()
       state.signature = null
     }
 
-    /** A folded-away member keeps its Turn but must not own a visible corner. */
+    /**
+     * Whether this row renders a box. `data-turn-process-hidden` cannot be
+     * trusted on its own: a completed Turn's process control carries it while
+     * still being visible ("已完成，用时 …"), and dropping that row put the bar
+     * outside every frame. Measured height is the truth.
+     */
     function isShown(row) {
-      return !row.hasAttribute('data-turn-process-hidden') && !row.hasAttribute('hidden')
+      if (row.hasAttribute('hidden')) return false
+      const rect = row.getBoundingClientRect()
+      return rect.height > 1 || rect.width > 1
     }
 
-    const BOX_ATTR = 'data-tf-box'
+    const FRAME_ATTR = 'data-tf-frame'
 
     /** `#rrggbb` or `#rgb` into channel values. */
     function hexRgb(hex) {
@@ -215,69 +215,20 @@ window.__ModuleLoader__.load({
       return `rgba(${r}, ${g}, ${b}, ${Math.round(alpha * 1000) / 1000})`
     }
 
-    /** The row's frame element, created on first use as its first child. */
-    function boxOf(row) {
-      for (const child of row.children) if (child.hasAttribute(BOX_ATTR)) return child
-      const box = document.createElement('div')
-      box.setAttribute(BOX_ATTR, '')
-      box.setAttribute('aria-hidden', 'true')
-      row.insertBefore(box, row.firstChild)
-      return box
+    /** Every per-Turn overlay frame currently parented by one flow column. */
+    function framesOf(flow) {
+      return Array.from(flow.children).filter(element => element.hasAttribute(FRAME_ATTR))
     }
 
-    function dropBox(row) {
-      for (const child of Array.from(row.children)) if (child.hasAttribute(BOX_ATTR)) child.remove()
+    /** Undo the row-level layout this plugin added. */
+    function resetRow(row) {
+      row.style.marginBlockStart = ''
+      row.style.marginBlockEnd = ''
+      row.style.paddingBlockStart = ''
+      row.style.paddingBlockEnd = ''
     }
 
-    /**
-     * Paint one row's slice of the Turn frame. Inline styles only: the box is a
-     * plain child element, so neither a pseudo-element stack level nor a theme
-     * custom property can hide it.
-     * @param row - a marked top-level Chat row.
-     * @param part - `first`, `mid`, `last` or `solo` inside its Turn.
-     */
-    function paintRow(row, part) {
-      const config = snapshot
-      if (config.enabled !== true || config.levels.turn !== true) {
-        dropBox(row)
-        row.style.marginBlockStart = ''
-        row.style.marginBlockEnd = ''
-        row.style.paddingBlockStart = ''
-        row.style.paddingBlockEnd = ''
-        return
-      }
-      const kind = row.getAttribute('data-chat-flow-kind')
-      const accentRow = config.markInputs === true && (kind === 'steering' || kind === 'question-reply')
-      const ink = accentRow ? config.accent : config.ink
-      const lineAlpha = (12 + config.strength * 0.34) / 100
-      const washAlpha = (accentRow ? 1.4 + config.strength * 0.07 : 0.8 + config.strength * 0.05) / 100
-      const line = `1px ${accentRow ? 'dashed' : 'solid'} ${rgba(ink, lineAlpha)}`
-      // Inline margins clear the shipped 4px flow gap between Turns; they win
-      // over the stylesheet's `margin-top: var(--dsh-chat-flow-gap)`, which the
-      // attribute selector cannot outrank.
-      row.style.marginBlockStart = part === 'first' || part === 'solo' ? `${config.gap}px` : ''
-      row.style.marginBlockEnd = part === 'last' || part === 'solo' ? `${Math.round(config.gap * 0.4)}px` : ''
-      // The frame hugs the row's own box; the row's first and last slices carry
-      // the breathing room, so a message bubble's rounded corner can never poke
-      // out above or below the frame line.
-      row.style.paddingBlockStart = part === 'first' || part === 'solo' ? '8px' : ''
-      row.style.paddingBlockEnd = part === 'last' || part === 'solo' ? '10px' : ''
-      const box = boxOf(row)
-      const style = box.style
-      style.position = 'absolute'
-      style.left = '2px'
-      style.right = '2px'
-      style.top = part === 'first' || part === 'solo' ? '0px' : '-2px'
-      style.bottom = part === 'last' || part === 'solo' ? '0px' : '-2px'
-      style.borderLeft = line
-      style.borderRight = line
-      style.borderTop = part === 'first' || part === 'solo' ? line : '0 none transparent'
-      style.borderBottom = part === 'last' || part === 'solo' ? line : '0 none transparent'
-      style.borderRadius = part === 'solo' ? '12px' : part === 'first' ? '12px 12px 0 0' : part === 'last' ? '0 0 12px 12px' : '0px'
-      style.background = rgba(ink, washAlpha)
-      style.pointerEvents = 'none'
-    }
-
+    /** `first`, `mid`, `last` or `solo` inside a Turn run. */
     function partOf(row) {
       if (row.hasAttribute('data-tf-solo')) return 'solo'
       if (row.hasAttribute('data-tf-first')) return 'first'
@@ -285,14 +236,83 @@ window.__ModuleLoader__.load({
       return 'mid'
     }
 
-    /** Repaint every marked row from the current settings. */
+    /**
+     * Paint one continuous frame per Turn.
+     *
+     * A box per row cut the side lines into segments wherever the flow leaves
+     * space between regions — a folded process group, an answer step, a
+     * steering note — so the frame read as several broken pieces. One overlay
+     * per Turn, measured from its first visible row to its last, cannot break
+     * that way.
+     */
     function paintColumn() {
       const container = state.column
-      if (container === null) return
-      for (const row of Array.from(container.children)) {
-        if (row.hasAttribute('data-tf-run')) paintRow(row, partOf(row))
-        else dropBox(row)
+      const flow = state.flow
+      if (container === null || flow === null) return
+      const config = snapshot
+      const enabled = config.enabled === true && config.levels.turn === true
+      const existing = new Map()
+      for (const element of framesOf(flow)) existing.set(element.getAttribute(FRAME_ATTR), element)
+      if (!enabled) {
+        for (const element of existing.values()) element.remove()
+        for (const row of Array.from(container.children)) resetRow(row)
+        return
       }
+      // Row-level layout first: the gap before a Turn and the breathing room at
+      // its ends are row styles, so the frame below is measured after they apply.
+      for (const row of Array.from(container.children)) {
+        if (!row.hasAttribute('data-tf-run')) continue
+        const part = partOf(row)
+        row.style.marginBlockStart = part === 'first' || part === 'solo' ? `${config.gap}px` : ''
+        row.style.marginBlockEnd = ''
+        row.style.paddingBlockStart = part === 'first' || part === 'solo' ? '8px' : ''
+        row.style.paddingBlockEnd = part === 'last' || part === 'solo' ? '10px' : ''
+      }
+      const lineAlpha = (12 + config.strength * 0.34) / 100
+      const washAlpha = (0.8 + config.strength * 0.05) / 100
+      const border = `1px solid ${rgba(config.ink, lineAlpha)}`
+      const wash = rgba(config.ink, washAlpha)
+      const base = flow.getBoundingClientRect()
+      const used = new Set()
+      const settle = rows => {
+        const shown = rows.filter(isShown)
+        if (shown.length === 0) return
+        const top = shown[0].getBoundingClientRect()
+        const bottom = shown[shown.length - 1].getBoundingClientRect()
+        const height = bottom.bottom - top.top
+        if (height < 2) return
+        const turn = shown[0].getAttribute('data-chat-turn') ?? '0'
+        let frame = existing.get(turn) ?? null
+        if (frame === null) {
+          frame = document.createElement('div')
+          frame.setAttribute(FRAME_ATTR, turn)
+          frame.setAttribute('aria-hidden', 'true')
+          flow.appendChild(frame)
+        }
+        used.add(turn)
+        const style = frame.style
+        style.position = 'absolute'
+        style.boxSizing = 'border-box'
+        style.left = `${Math.round(top.left - base.left) + 2}px`
+        style.top = `${Math.round(top.top - base.top)}px`
+        style.width = `${Math.max(0, Math.round(top.width) - 4)}px`
+        style.height = `${Math.round(height)}px`
+        style.border = border
+        style.borderRadius = '12px'
+        style.background = wash
+        style.pointerEvents = 'none'
+      }
+      let run = null
+      for (const row of Array.from(container.children)) {
+        if (!row.hasAttribute('data-tf-run')) continue
+        if (row.hasAttribute('data-tf-first')) {
+          if (run !== null) settle(run)
+          run = []
+        }
+        if (run !== null) run.push(row)
+      }
+      if (run !== null) settle(run)
+      for (const [turn, element] of existing) if (!used.has(turn)) element.remove()
     }
 
     /** Mark first, last and solo rows of every Turn run under one column. */
@@ -332,17 +352,23 @@ window.__ModuleLoader__.load({
     function tick() {
       state.frame = null
       try {
-        const container = runContainer()
+        const picked = runContainer()
+        const container = picked === null ? null : picked.container
         const styleElement = document.querySelector('style[data-plugin="turn-frames/frames"]')
         const cssText = styleElement === null ? '' : styleElement.textContent
         const base = { css: styleElement !== null, cssLen: cssText.length, turnRule: cssText.includes('[data-tf-run]'), flows: document.querySelectorAll('[data-chat-flow]:not([data-step-process-content])').length }
         if (container === null) {
-          reportDebug(Object.assign(base, { container: false, rows: 0, runs: 0, varOk: false, error: null }))
+          if (state.column !== null) clearMarks(state.column)
+          if (state.flow !== null) for (const element of framesOf(state.flow)) element.remove()
+          state.column = null
+          state.flow = null
+          reportDebug(Object.assign(base, { container: false, rows: 0, runs: 0, varOk: false, boxes: 0, error: null }))
           return
         }
         if (container !== state.column) {
           if (state.observer !== null) state.observer.disconnect()
           state.column = container
+          state.flow = picked.flow
           state.signature = null
           state.observer = new MutationObserver(schedule)
           state.observer.observe(container, { childList: true, attributes: true, attributeFilter: ['data-chat-turn', 'data-turn-process-hidden'] })
@@ -354,20 +380,18 @@ window.__ModuleLoader__.load({
           state.signature = signature
           markColumn(container)
         }
-        // Unconditional: a React re-render can drop our injected child while the
-        // row keys stay the same, and the repaint puts it back.
+        // Unconditional: a React re-render can drop an overlay while the row
+        // keys stay the same, and this repaint puts it back.
         paintColumn()
-        const sample = container.querySelector('[data-tf-run]')
-        const varOk = sample !== null && window.getComputedStyle(sample).getPropertyValue('--tf-line').trim() !== ''
-        const boxes = Array.from(container.querySelectorAll('[data-tf-box]')).filter(box => {
-          const rect = box.getBoundingClientRect()
+        const boxes = (state.flow === null ? [] : framesOf(state.flow)).filter((element) => {
+          const rect = element.getBoundingClientRect()
           return rect.width > 0 && rect.height > 0
         }).length
         reportDebug(Object.assign(base, {
           container: true,
           rows: container.querySelectorAll('[data-tf-run]').length,
           runs: container.querySelectorAll('[data-tf-first]').length,
-          varOk,
+          varOk: false,
           boxes,
           error: null,
         }))
@@ -396,8 +420,11 @@ window.__ModuleLoader__.load({
      * a rendered box, so the marks always land on the transcript on screen.
      */
     function runContainer() {
-      if (state.column !== null && state.column.isConnected && visibleRows(state.column) > 0) return state.column
+      if (state.column !== null && state.flow !== null && state.column.isConnected && visibleRows(state.column) > 0) {
+        return { container: state.column, flow: state.flow }
+      }
       let best = null
+      let bestFlow = null
       let bestScore = 0
       for (const flow of document.querySelectorAll('[data-chat-flow]:not([data-step-process-content])')) {
         const candidates = []
@@ -410,11 +437,12 @@ window.__ModuleLoader__.load({
           const score = visibleRows(container)
           if (score > bestScore) {
             best = container
+            bestFlow = flow
             bestScore = score
           }
         }
       }
-      return best
+      return best === null ? null : { container: best, flow: bestFlow }
     }
 
     /** Count rows that render a box; a hidden column reports zero. */
@@ -436,6 +464,7 @@ window.__ModuleLoader__.load({
     /** Start (or restart) marking; returns the disposer. */
     function watchTurns() {
       state.column = null
+      state.flow = null
       state.signature = null
       if (state.observer !== null) state.observer.disconnect()
       state.observer = null
@@ -470,7 +499,7 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------------
     // Settings store: one module-level source for the stylesheet and the page.
     // ---------------------------------------------------------------------
-    let snapshot = { enabled: true, ink: DEFAULTS.ink, accent: DEFAULTS.accent, strength: DEFAULTS.strength, gap: DEFAULTS.gap, levels: Object.assign({}, DEFAULTS.levels), markInputs: true, status: 'idle', save: 'idle', error: null, debug: { css: false, container: false, rows: 0, runs: 0, error: null, cssLen: 0, turnRule: false, varOk: false, flows: 0, boxes: 0 } }
+    let snapshot = { enabled: true, ink: DEFAULTS.ink, strength: DEFAULTS.strength, gap: DEFAULTS.gap, levels: Object.assign({}, DEFAULTS.levels), status: 'idle', save: 'idle', error: null, debug: { css: false, container: false, rows: 0, runs: 0, error: null, cssLen: 0, turnRule: false, varOk: false, flows: 0, boxes: 0 } }
     let saveTimer = null
     let loadPromise = null
     const listeners = new Set()
@@ -494,11 +523,9 @@ window.__ModuleLoader__.load({
         version: 1,
         enabled: snapshot.enabled,
         ink: snapshot.ink,
-        accent: snapshot.accent,
         strength: snapshot.strength,
         gap: snapshot.gap,
         levels: snapshot.levels,
-        markInputs: snapshot.markInputs,
       }
     }
 
@@ -517,11 +544,9 @@ window.__ModuleLoader__.load({
           version: 1,
           enabled: settings.enabled,
           ink: settings.ink,
-          accent: settings.accent,
           strength: settings.strength,
           gap: settings.gap,
           levels: settings.levels,
-          markInputs: settings.markInputs,
         }))
       } catch (_cacheUnavailable) {
         // Private mode or quota: the in-memory settings still work this run.
@@ -581,10 +606,9 @@ window.__ModuleLoader__.load({
     function resetSettings() {
       publish({
         ink: DEFAULTS.ink,
-        accent: DEFAULTS.accent,
         strength: DEFAULTS.strength,
+        gap: DEFAULTS.gap,
         levels: Object.assign({}, DEFAULTS.levels),
-        markInputs: true,
         enabled: true,
       })
       queueSave()
@@ -705,12 +729,6 @@ window.__ModuleLoader__.load({
             color: current.ink,
             onColor: value => setField('ink', value),
           }),
-          h(ColorRow, {
-            key: 'accent',
-            label: t('color.accent'),
-            color: current.accent,
-            onColor: value => setField('accent', value),
-          }),
           h('div', { key: 'strengthhead', className: 'tf-grouphead' }, t('strength.heading')),
           h('div', { key: 'strength', className: 'tf-slider' }, [
             h('input', {
@@ -757,13 +775,6 @@ window.__ModuleLoader__.load({
             label: t('level.tool'),
             checked: current.levels.tool,
             onChange: value => setLevel('tool', value),
-          }),
-          h('div', { key: 'markhead', className: 'tf-grouphead' }, t('mark.heading')),
-          h(CheckRow, {
-            key: 'markInputs',
-            label: t('mark.inputs'),
-            checked: current.markInputs,
-            onChange: value => setField('markInputs', value),
           }),
         ]),
         h('details', { key: 'diagwrap', className: 'tf-diagwrap' }, [

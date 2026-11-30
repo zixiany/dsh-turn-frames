@@ -10,20 +10,16 @@ mix of replies, reasoning, tool calls, steering notes and question replies.
 
 ## Features
 
-- **One continuous frame per Turn.** The first and last row of a Turn get rounded
-  corners, every row in between contributes its side edges, and Turns are separated by
-  a small gap. Rows stay siblings in the DOM, so scrolling and folding never break the
-  box.
+- **One continuous frame per Turn.** Each Turn gets a single rounded rectangle measured
+  from its first visible row to its last, so a Turn that the flow splits into steps,
+  process groups, tool blocks and replies still has one unbroken border. Turns are
+  separated by an adjustable gap.
 - **Narrowing outline rails.** A folded process group draws a second, lighter rail
   inside the Turn; tool subcalls draw a third. Each level is narrower and fainter, so
   the transcript reads like an outline instead of a wall of text.
-- **Steering and replies set apart.** User steering notes and question replies keep the
-  Turn box but gain dashed block edges and an accent tick, so inserted input no longer
-  looks like assistant output.
 - **Adjustable in Settings.** Settings → *Turn frames*: enable switch, frame colour,
-  accent colour, strength slider, turn-gap slider (0–100), three independent level
-  switches and the input mark. A collapsible *Diagnostics* line reports what the plugin
-  currently sees.
+  strength slider, turn-gap slider (0–100) and three independent level switches. A
+  collapsible *Diagnostics* line reports what the plugin currently sees.
 - **Theme-safe.** Every colour is a plain `rgba()` of the plugin's own ink, mixed at
   paint time; no theme token, `color-mix()` or custom property stands between the
   setting and the pixels.
@@ -32,7 +28,7 @@ mix of replies, reasoning, tool calls, steering notes and question replies.
 
 In DeepSeek Harness, open **Plugins → Add plugin** and enter one of:
 
-- **The package name** — `dsh-turn-frames`, or `dsh-turn-frames@0.1.0` to pin a version.
+- **The package name** — `dsh-turn-frames`, or `dsh-turn-frames@0.1.1` to pin a version.
 - **The repository** — `github:zixiany/dsh-turn-frames`, or
   `https://github.com/zixiany/dsh-turn-frames`.
 - **A local directory** — clone or copy this directory to disk, then choose it in the
@@ -46,9 +42,9 @@ dependencies.
 - Every Chat row wrapper already carries `data-chat-turn`, and so does a folded process
   group, so "which Turn is this row in" needs no extra data.
 - CSS cannot compare one row's attribute with the next row's, so a small
-  `MutationObserver` marks the first, last and solo row of each Turn run. The frame box
-  itself is a real child element painted with inline styles; the nested rails are
-  generated stylesheet rules.
+  `MutationObserver` marks the first, last and solo row of each Turn run. The frame is
+  then one absolutely positioned overlay per Turn, measured between those rows and
+  painted with inline styles; the nested rails are generated stylesheet rules.
 - Several conversation columns can stay mounted at once, so the transcript is chosen by
   counting the rows that actually render a box — not by document order.
 - Nested rails come from real DOM nesting: `[data-step-process] [data-step-process-content]`
